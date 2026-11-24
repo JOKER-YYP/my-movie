@@ -336,7 +336,8 @@ function onEnded() {
     if (!hasNext.value) message.info('本片已播完')
     return
   }
-  countdown.value = 5
+  // 短倒计时后切集；新实例会强制 play，避免停在下一集封面
+  countdown.value = 2
   countdownTimer = setInterval(() => {
     countdown.value -= 1
     if (countdown.value <= 0) {
@@ -344,6 +345,11 @@ function onEnded() {
       goNext()
     }
   }, 1000)
+}
+
+function onToggleAutoNext(enabled: boolean) {
+  settings.autoPlayNext = enabled
+  message.success(enabled ? '已开启自动连播' : '已关闭自动连播')
 }
 
 function cancelAutoNext() {
@@ -410,12 +416,14 @@ onBeforeUnmount(clearCountdown)
         :use-proxy="useProxy"
         :start-time="resumeSec"
         :toolbar-actions="true"
+        :auto-play-next="settings.autoPlayNext"
         :episodes="playerEpisodes"
         :episode-index="epIndex"
         :sources="playerSources"
         @timeupdate="onTimeupdate"
         @ended="onEnded"
         @action="onPlayerAction"
+        @toggle-auto-next="onToggleAutoNext"
         @select-episode="selectEpisode"
         @select-source="onPlayerSelectSource"
         @proxy-fallback="

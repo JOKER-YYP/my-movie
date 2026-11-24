@@ -268,9 +268,63 @@ export const MiniBtnPlugin = createActionBtnPlugin({
   pluginName: 'mxMini',
   text: '小屏',
   action: 'mini',
-  index: 3,
+  index: 4,
   tip: '缩小为悬浮小窗',
 })
+
+/** 控制栏「连播」开关：点击切换，外观随 active 变化 */
+export class AutoNextBtnPlugin extends Plugin {
+  static get pluginName() {
+    return 'mxAutoNext'
+  }
+
+  static get defaultConfig() {
+    return {
+      position: Plugin.POSITIONS.CONTROLS_RIGHT,
+      index: 3,
+      disable: false,
+      active: true,
+    }
+  }
+
+  private handler?: (e: Event) => void
+
+  afterCreate() {
+    if (this.config.disable) return
+    this.syncActive(Boolean(this.config.active))
+    this.handler = (e: Event) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const next = !this.root?.classList.contains('is-active')
+      this.syncActive(next)
+      this.player.emit('mxToggleAutoNext', next)
+    }
+    this.bind(['click', 'touchend'], this.handler)
+  }
+
+  setActive(active: boolean) {
+    this.config.active = active
+    this.syncActive(active)
+  }
+
+  private syncActive(active: boolean) {
+    if (!this.root) return
+    this.root.classList.toggle('is-active', active)
+    this.root.setAttribute('aria-pressed', active ? 'true' : 'false')
+    this.root.setAttribute('title', active ? '自动连播：开' : '自动连播：关')
+  }
+
+  destroy() {
+    if (this.handler) this.unbind(['click', 'touchend'], this.handler)
+  }
+
+  render() {
+    if (this.config.disable) return
+    return `<xg-icon class="xgplayer-mx-action mx-action-autoNext" role="button" aria-label="自动连播">
+      <span class="mx-action-text">连播</span>
+    </xg-icon>`
+  }
+}
 
 export function toEpisodeMenuItems(
   episodes: PlayerEpisodeOption[],

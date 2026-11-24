@@ -5,6 +5,7 @@ import HlsPlugin from 'xgplayer-hls'
 import 'xgplayer/dist/index.min.css'
 import { proxyUrl } from '@/api/vod'
 import {
+  AutoNextBtnPlugin,
   EpisodesBtnPlugin,
   MiniBtnPlugin,
   SourcesBtnPlugin,
@@ -27,6 +28,8 @@ const props = defineProps<{
   compact?: boolean
   /** 是否在控制栏显示选集/换源/小屏（全屏页默认开，小窗关） */
   toolbarActions?: boolean
+  /** 自动连播开关（默认开） */
+  autoPlayNext?: boolean
   /** 当前源分集（仅本源） */
   episodes?: PlayerEpisodeOption[]
   episodeIndex?: number
@@ -43,6 +46,7 @@ const emit = defineEmits<{
   action: [action: PlayerToolbarAction]
   selectEpisode: [index: number]
   selectSource: [item: PlayerSourceOption]
+  toggleAutoNext: [enabled: boolean]
 }>()
 
 const root = ref<HTMLDivElement | null>(null)
@@ -79,6 +83,10 @@ function onMxAction(action: PlayerToolbarAction) {
   emit('action', action)
 }
 
+function onToggleAutoNext(enabled: boolean) {
+  emit('toggleAutoNext', enabled)
+}
+
 function onSelectEpisode(item: { id?: string }) {
   const index = Number(item?.id)
   if (!Number.isFinite(index)) return
@@ -94,19 +102,35 @@ function onSelectSource(item: { id?: string }) {
   emit('selectSource', found)
 }
 
+function getNamedPlugin<T>(name: string) {
+  if (!player?.getPlugin) return null
+  return (
+    (player.getPlugin(name) as T | null) ||
+    (player.getPlugin(name.toLowerCase()) as T | null)
+  )
+}
+
 function syncMenus() {
   if (!player) return
-  const epPlugin = player.getPlugin?.('mxEpisodes') as { updateList?: (list: unknown[]) => void } | null
-  const srcPlugin = player.getPlugin?.('mxSources') as { updateList?: (list: unknown[]) => void } | null
-  // xgplayer 内部插件名可能小写
-  const ep =
-    epPlugin ||
-    (player.getPlugin?.('mxepisodes') as { updateList?: (list: unknown[]) => void } | null)
-  const src =
-    srcPlugin ||
-    (player.getPlugin?.('mxsources') as { updateList?: (list: unknown[]) => void } | null)
+  const ep = getNamedPlugin<{ updateList?: (list: unknown[]) => void }>('mxEpisodes')
+  const src = getNamedPlugin<{ updateList?: (list: unknown[]) => void }>('mxSources')
+  const autoNext = getNamedPlugin<{ setActive?: (v: boolean) => void }>('mxAutoNext')
   ep?.updateList?.(toEpisodeMenuItems(props.episodes || [], props.episodeIndex ?? 0))
   src?.updateList?.(toSourceMenuItems(props.sources || []))
+  autoNext?.setActive?.(props.autoPlayNext !== false)
+}
+
+function ensurePlaying() {
+  if (!player || props.autoplay === false) return
+  const media = player as Player & { play?: () => Promise<void> | void; paused?: boolean }
+  try {
+    const ret = media.play?.()
+    if (ret && typeof (ret as Promise<void>).catch === 'function') {
+      void (ret as Promise<void>).catch(() => undefined)
+    }
+  } catch {
+    /* ignore autoplay rejection */
+  }
 }
 
 function create(viaProxy: boolean) {
@@ -116,13 +140,14 @@ function create(viaProxy: boolean) {
   const showActions = props.toolbarActions !== false && !props.compact
   const episodeList = toEpisodeMenuItems(props.episodes || [], props.episodeIndex ?? 0)
   const sourceList = toSourceMenuItems(props.sources || [])
+  const autoNextOn = props.autoPlayNext !== false
 
   // 铺满父容器；真正全屏交给播放器自带 fullscreen，不占满整页
   player = new Player({
     el: root.value,
     url: resolveUrl(props.url, viaProxy),
     plugins: showActions
-      ? [HlsPlugin, EpisodesBtnPlugin, SourcesBtnPlugin, MiniBtnPlugin]
+      ? [HlsPlugin, EpisodesBtnPlugin, SourcesBtnPlugin, AutoNextBtnPlugin, MiniBtnPlugin]
       : [HlsPlugin],
     autoplay: props.autoplay ?? true,
     fluid: false,
@@ -137,25 +162,37 @@ function create(viaProxy: boolean) {
     lastPlayTimeHideDelay: 3,
     mxEpisodes: { list: episodeList },
     mxSources: { list: sourceList },
-    // 对齐 LibreTV hls 重试参数，降低偶发分片失败
+    mxAutoNext: { active: autoNextOn },
+    // xgplayer-hls 自有缓冲模型：preloadTime 才是前方预缓存秒数（hls.js 的 maxBuffer* 无效）
     hls: {
-      enableWorker: true,
-      maxBufferLength: 30,
-      maxMaxBufferLength: 60,
-      fragLoadingMaxRetry: 6,
-      manifestLoadingMaxRetry: 3,
-      levelLoadingMaxRetry: 4,
-      appendErrorMaxRetry: 5,
+      preloadTime: 180,
+      bufferBehind: 30,
+      retryCount: 6,
+      retryDelay: 1000,
+      pollRetryCount: 3,
+      loadTimeout: 20000,
+      manifestLoadTimeout: 15000,
+      // 点播暂停后仍继续拉分片，避免只能缓存一点点
+      disconnectTime: null,
     },
   })
   player.on('mxAction', onMxAction)
+  player.on('mxToggleAutoNext', onToggleAutoNext)
   player.on('mxSelectEpisode', onSelectEpisode)
   player.on('mxSelectSource', onSelectSource)
   player.on('loadedmetadata', () => {
     trySeek()
+    ensurePlaying()
     emit('ready')
   })
+  player.on('canplay', () => {
+    ensurePlaying()
+  })
   player.on('playing', trySeek)
+  // 点播默认 pause 会 stopTick；延后一拍再拉起，避免被 HLS 自带 pause 处理冲掉
+  player.on('pause', () => {
+    window.setTimeout(() => keepBufferingWhilePaused(), 30)
+  })
   player.on('timeupdate', () => {
     if (!player) return
     emit('timeupdate', { currentTime: player.currentTime || 0, duration: player.duration || 0 })
@@ -172,6 +209,27 @@ function create(viaProxy: boolean) {
     }
     emit('error', '播放失败，可尝试切换「媒体代理」或换源')
   })
+}
+
+function getHlsCore() {
+  const plugin = getNamedPlugin<{ hls?: unknown; core?: unknown }>('hls')
+  return (plugin?.hls || plugin?.core || null) as {
+    isLive?: boolean
+    _startTick?: () => void
+    _loadSegment?: () => Promise<void> | void
+  } | null
+}
+
+/** 暂停时继续预缓存，直到达到 preloadTime */
+function keepBufferingWhilePaused() {
+  const hls = getHlsCore()
+  if (!hls || hls.isLive) return
+  try {
+    hls._startTick?.()
+    void hls._loadSegment?.()
+  } catch {
+    /* ignore */
+  }
 }
 
 function boot() {
@@ -195,7 +253,7 @@ watch(
   },
 )
 watch(
-  () => [props.episodes, props.episodeIndex, props.sources] as const,
+  () => [props.episodes, props.episodeIndex, props.sources, props.autoPlayNext] as const,
   () => syncMenus(),
   { deep: true },
 )
@@ -248,6 +306,15 @@ watch(
 .player :deep(.xgplayer-mx-action:hover),
 .player :deep(.xgplayer-mx-menu.is-open) {
   opacity: 1;
+}
+
+.player :deep(.mx-action-autoNext.is-active) {
+  color: var(--accent, #1ed760);
+  opacity: 1;
+}
+
+.player :deep(.mx-action-autoNext:not(.is-active)) {
+  opacity: 0.55;
 }
 
 .player :deep(.mx-action-text) {
