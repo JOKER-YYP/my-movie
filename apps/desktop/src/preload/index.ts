@@ -1,5 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+export type MiniPlayerSessionPayload = {
+  sourceKey: string
+  vodId: string
+  sourceName: string
+  title: string
+  cover?: string
+  lineIndex: number
+  episodeIndex: number
+  episodes: Array<{ name: string; url: string; index: number }>
+  url: string
+  positionSec: number
+  useProxy: boolean
+}
+
 const api = {
   platform: process.platform,
   versions: {
@@ -16,6 +30,41 @@ const api = {
       const listener = (_event: Electron.IpcRendererEvent, maximized: boolean) => cb(maximized)
       ipcRenderer.on('window:maximized', listener)
       return () => ipcRenderer.removeListener('window:maximized', listener)
+    },
+  },
+  miniPlayer: {
+    open: (session: MiniPlayerSessionPayload) =>
+      ipcRenderer.invoke('mini:open', session) as Promise<boolean>,
+    close: () => ipcRenderer.invoke('mini:close') as Promise<boolean>,
+    getSession: () =>
+      ipcRenderer.invoke('mini:getSession') as Promise<MiniPlayerSessionPayload | null>,
+    updateSession: (patch: Partial<MiniPlayerSessionPayload>) =>
+      ipcRenderer.invoke('mini:updateSession', patch) as Promise<MiniPlayerSessionPayload | null>,
+    expand: () =>
+      ipcRenderer.invoke('mini:expand') as Promise<MiniPlayerSessionPayload | null>,
+    isOpen: () => ipcRenderer.invoke('mini:isOpen') as Promise<boolean>,
+    onSession: (cb: (session: MiniPlayerSessionPayload | null) => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, session: MiniPlayerSessionPayload | null) =>
+        cb(session)
+      ipcRenderer.on('mini:session', listener)
+      return () => ipcRenderer.removeListener('mini:session', listener)
+    },
+    onClosed: (cb: () => void) => {
+      const listener = () => cb()
+      ipcRenderer.on('mini:closed', listener)
+      return () => ipcRenderer.removeListener('mini:closed', listener)
+    },
+    onExpand: (cb: (session: MiniPlayerSessionPayload) => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, session: MiniPlayerSessionPayload) =>
+        cb(session)
+      ipcRenderer.on('mini:expand', listener)
+      return () => ipcRenderer.removeListener('mini:expand', listener)
+    },
+    onSessionUpdated: (cb: (session: MiniPlayerSessionPayload) => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, session: MiniPlayerSessionPayload) =>
+        cb(session)
+      ipcRenderer.on('mini:session-updated', listener)
+      return () => ipcRenderer.removeListener('mini:session-updated', listener)
     },
   },
 }

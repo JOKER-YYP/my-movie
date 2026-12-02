@@ -30,6 +30,12 @@ const router = createRouter({
     { path: '/favorites', name: 'favorites', component: () => import('@/views/FavoritesView.vue') },
     { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
+    {
+      path: '/mini-player',
+      name: 'mini-player',
+      component: () => import('@/views/MiniPlayerView.vue'),
+      meta: { miniWindow: true, hideChrome: true },
+    },
   ],
 })
 

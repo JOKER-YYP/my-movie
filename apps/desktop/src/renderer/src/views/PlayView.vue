@@ -102,7 +102,19 @@ function clampEpisode(index: number) {
   return Math.min(Math.max(0, index), max)
 }
 
-function openMiniPlayer() {
+function stopAllPageMedia() {
+  document.querySelectorAll('video, audio').forEach((node) => {
+    const media = node as HTMLMediaElement
+    try {
+      media.pause()
+      media.muted = true
+    } catch {
+      /* ignore */
+    }
+  })
+}
+
+async function openMiniPlayer() {
   if (!detail.value || !episode.value?.url) {
     message.warning('当前没有可播放内容')
     return
@@ -111,12 +123,17 @@ function openMiniPlayer() {
     message.info('已在小屏播放')
     return
   }
+  if (!window.myMovie?.miniPlayer?.open) {
+    message.error('当前环境不支持系统小屏窗口')
+    return
+  }
+
   clearCountdown()
   const pos = Math.max(
     0,
     Math.floor(currentPlaySec.value > 1 ? currentPlaySec.value : resumeSec.value || 0),
   )
-  miniPlayer.open({
+  const payload = {
     sourceKey: detail.value.sourceKey,
     vodId: detail.value.vodId,
     sourceName: detail.value.sourceName,
@@ -128,15 +145,36 @@ function openMiniPlayer() {
     url: episode.value.url,
     positionSec: pos,
     useProxy: useProxy.value,
-  })
-  message.success('已分离到小屏，可继续浏览本页')
+  }
+
+  // 先标记分离并等主播放器卸载，再开独立窗口，避免双声音
+  miniPlayer.open(payload)
+  await nextTick()
+  stopAllPageMedia()
+  try {
+    await window.myMovie.miniPlayer.open(payload)
+    message.success('已切换到系统小屏，主窗口已最小化')
+  } catch (err) {
+    miniPlayer.close()
+    message.error(err instanceof Error ? err.message : '打开小屏失败')
+  }
 }
 
 /** 把小屏进度收回主舞台（进度由 session→null 的 watch 接手） */
-function reclaimFromMini() {
+async function reclaimFromMini() {
+  const latest = await window.myMovie?.miniPlayer?.getSession?.()
+  if (latest) {
+    miniPlayer.open({
+      ...latest,
+      positionSec: Math.max(0, Math.floor(latest.positionSec || 0)),
+    })
+  }
   const s = miniPlayer.session
-  if (!s || s.sourceKey !== source.value || s.vodId !== id.value) return
-  miniPlayer.close()
+  if (!s || s.sourceKey !== source.value || s.vodId !== id.value) {
+    await window.myMovie?.miniPlayer?.close?.()
+    return
+  }
+  await window.myMovie?.miniPlayer?.close?.()
   message.success('已还原到播放页')
 }
 
@@ -203,7 +241,10 @@ async function load() {
 
 function switchSource(item: VodSearchItem) {
   clearCountdown()
-  if (miniPlayer.session) miniPlayer.close()
+  if (miniPlayer.session) {
+    miniPlayer.close()
+    void window.myMovie?.miniPlayer?.close?.()
+  }
   const keepEp = epIndex.value
   const keepTime = Math.max(
     0,
@@ -255,7 +296,7 @@ function syncMiniPlaylist() {
   const clamped = clampEpisode(epIndex.value)
   const ep = eps[clamped]
   if (!ep?.url) return
-  miniPlayer.open({
+  const next = {
     ...s,
     lineIndex: lineIndex.value,
     episodeIndex: clamped,
@@ -263,7 +304,9 @@ function syncMiniPlaylist() {
     url: ep.url,
     positionSec: 0,
     useProxy: useProxy.value,
-  })
+  }
+  miniPlayer.open(next)
+  void window.myMovie?.miniPlayer?.updateSession?.(next)
 }
 
 function selectLine(index: number) {
