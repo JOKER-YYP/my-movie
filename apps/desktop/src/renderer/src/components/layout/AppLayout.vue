@@ -297,7 +297,8 @@ function onSearchBlur() {
 
 <style scoped lang="scss">
 .shell {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   background: var(--bg);
@@ -308,10 +309,10 @@ function onSearchBlur() {
 }
 
 .sidebar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 30;
-  height: 100vh;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: color-mix(in srgb, var(--bg) 92%, var(--bg-elevated));
@@ -408,9 +409,11 @@ function onSearchBlur() {
 .stage {
   position: relative;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  overflow: hidden;
 }
 
 .titlebar,
@@ -421,6 +424,7 @@ function onSearchBlur() {
 
 .titlebar-slim {
   height: 36px;
+  flex-shrink: 0;
   display: flex;
   align-items: stretch;
   background: var(--bg);
@@ -432,9 +436,9 @@ function onSearchBlur() {
 }
 
 .topbar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 20;
+  flex-shrink: 0;
   height: var(--header-h);
   display: grid;
   grid-template-columns: auto minmax(220px, 480px) auto auto;
@@ -449,6 +453,7 @@ function onSearchBlur() {
 
 .topbar.overlay {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
   background: linear-gradient(180deg, var(--scrim-mid), transparent);
@@ -678,8 +683,10 @@ function onSearchBlur() {
 }
 
 .main {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
   padding: var(--space-5) var(--page-x) var(--space-7);
   -webkit-app-region: no-drag;
 }
