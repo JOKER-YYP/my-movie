@@ -14,6 +14,11 @@ export type MiniPlayerSessionPayload = {
   useProxy: boolean
 }
 
+/** IPC 只能传结构化克隆数据；剥掉 Vue Proxy / 函数等不可克隆字段 */
+function cloneForIpc<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value ?? null)) as T
+}
+
 const api = {
   platform: process.platform,
   versions: {
@@ -34,12 +39,15 @@ const api = {
   },
   miniPlayer: {
     open: (session: MiniPlayerSessionPayload) =>
-      ipcRenderer.invoke('mini:open', session) as Promise<boolean>,
+      ipcRenderer.invoke('mini:open', cloneForIpc(session)) as Promise<boolean>,
     close: () => ipcRenderer.invoke('mini:close') as Promise<boolean>,
     getSession: () =>
       ipcRenderer.invoke('mini:getSession') as Promise<MiniPlayerSessionPayload | null>,
     updateSession: (patch: Partial<MiniPlayerSessionPayload>) =>
-      ipcRenderer.invoke('mini:updateSession', patch) as Promise<MiniPlayerSessionPayload | null>,
+      ipcRenderer.invoke(
+        'mini:updateSession',
+        cloneForIpc(patch),
+      ) as Promise<MiniPlayerSessionPayload | null>,
     expand: () =>
       ipcRenderer.invoke('mini:expand') as Promise<MiniPlayerSessionPayload | null>,
     isOpen: () => ipcRenderer.invoke('mini:isOpen') as Promise<boolean>,

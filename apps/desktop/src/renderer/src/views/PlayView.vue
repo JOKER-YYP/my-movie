@@ -133,15 +133,20 @@ async function openMiniPlayer() {
     0,
     Math.floor(currentPlaySec.value > 1 ? currentPlaySec.value : resumeSec.value || 0),
   )
+  // 必须是纯 JSON：Vue 响应式 Proxy 不能走 Electron IPC
   const payload = {
     sourceKey: detail.value.sourceKey,
     vodId: detail.value.vodId,
     sourceName: detail.value.sourceName,
     title: detail.value.title,
-    cover: detail.value.cover,
+    cover: detail.value.cover || '',
     lineIndex: lineIndex.value,
     episodeIndex: epIndex.value,
-    episodes: episodes.value,
+    episodes: episodes.value.map((ep, index) => ({
+      name: ep.name,
+      url: ep.url,
+      index: ep.index ?? index,
+    })),
     url: episode.value.url,
     positionSec: pos,
     useProxy: useProxy.value,
@@ -297,10 +302,18 @@ function syncMiniPlaylist() {
   const ep = eps[clamped]
   if (!ep?.url) return
   const next = {
-    ...s,
+    sourceKey: s.sourceKey,
+    vodId: s.vodId,
+    sourceName: s.sourceName,
+    title: s.title,
+    cover: s.cover || '',
     lineIndex: lineIndex.value,
     episodeIndex: clamped,
-    episodes: eps,
+    episodes: eps.map((item, index) => ({
+      name: item.name,
+      url: item.url,
+      index: item.index ?? index,
+    })),
     url: ep.url,
     positionSec: 0,
     useProxy: useProxy.value,
